@@ -1,0 +1,14 @@
+{
+  "name": "run-request",
+  "module": "run_request.ts",
+  "type": "module",
+  "bin": {
+    "run_request": "run_request.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14"
+  }
+}
