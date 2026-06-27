@@ -81,10 +81,10 @@ describe("invoke", () => {
   });
 });
 
-describe("greet self-validation", () => {
+describe("run_request input validation (schema.input)", () => {
   const greet = fixture("catalog/greet.ts");
 
-  test("returns 200 for a valid body", async () => {
+  test("calls the handler for a body that satisfies schema.input", async () => {
     const out = await invoke(
       greet,
       req({ method: "POST", body: JSON.stringify({ name: "David" }) }),
@@ -95,7 +95,7 @@ describe("greet self-validation", () => {
     expect(JSON.parse(out.response.body!)).toEqual({ greeting: "Hi, David" });
   });
 
-  test("returns 400 when required name is missing", async () => {
+  test("returns 400 without calling the handler when required field missing", async () => {
     const out = await invoke(
       greet,
       req({ method: "POST", body: JSON.stringify({}) }),
@@ -103,6 +103,39 @@ describe("greet self-validation", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.response.status).toBe(400);
+    const body = JSON.parse(out.response.body!);
+    expect(body.error).toBe("invalid input");
+    expect(body.issues[0].path).toEqual(["name"]);
+  });
+
+  test("returns 400 when the body is not valid JSON", async () => {
+    const out = await invoke(greet, req({ method: "POST", body: "not json" }));
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.response.status).toBe(400);
+  });
+
+  test("skips validation when schema.input is not a Zod type", async () => {
+    // bad-schema declares input as a plain object; run_request can't validate
+    // it, so it must call the handler normally rather than reject.
+    const out = await invoke(
+      fixture("catalog/bad-schema.ts"),
+      req({ method: "POST", body: JSON.stringify({}) }),
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.response.status).toBe(200);
+    expect(out.response.body).toBe("ok");
+  });
+
+  test("does not validate handlers that declare no schema", async () => {
+    const out = await invoke(
+      fixture("echo.ts"),
+      req({ method: "POST", body: "anything" }),
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.response.status).toBe(200);
   });
 });
 

@@ -77,6 +77,23 @@ Branch on `ok`:
 - Exit code: `0` when `ok: true`, nonzero otherwise. **stdout JSON is the source
   of truth.**
 
+## Input validation
+
+If a handler exports `schema.input` (a Zod schema, see above), `run_request`
+validates the request body against it **before calling the handler**:
+
+- Body is parsed as JSON and checked against `schema.input`.
+- On failure (missing/invalid fields, or non-JSON body) it returns an HTTP
+  `400` response with `{ "error": "invalid input", "issues": [...] }` and the
+  handler is never called. This is `ok: true` with `status: 400` — a successful
+  invocation that refused bad input, not an invocation failure.
+- Handlers with no `schema.input`, or whose `input` is not a Zod type, are
+  called without validation.
+
+So handlers can trust their input; the same Zod schema drives both `discover`
+(model-facing contract) and runtime validation. Validation currently covers the
+request **body** only — query/path params are not yet validated.
+
 ## Notes
 
 - **Env / secrets**: set them in the process environment; handlers read

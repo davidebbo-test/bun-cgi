@@ -7,6 +7,7 @@
 // Input/output wire format lives in protocol.ts.
 
 import { isAbsolute, resolve } from "node:path";
+import { z } from "zod";
 import {
   parseInput,
   decodeRequestBody,
@@ -24,8 +25,9 @@ export async function invoke(
   handlerPath: string,
   input: RequestInput,
 ): Promise<Output> {
-  // Load the handler.
+  // Load the handler (and its optional input schema).
   let handler: { fetch?: unknown };
+  let inputSchema: z.ZodType | undefined;
   try {
     // Resolve relative paths against the caller's working directory, not this
     // module's location (which is where a bare dynamic import would look).
@@ -40,12 +42,23 @@ export async function invoke(
       );
     }
     handler = def;
+    const declared = (mod.schema as { input?: unknown } | undefined)?.input;
+    if (declared instanceof z.ZodType) inputSchema = declared;
   } catch (e) {
     return fail("import_failed", e);
   }
 
-  // Build the Request.
   const body = decodeRequestBody(input);
+
+  // Validate the request body against the handler's declared input schema, if
+  // any. A rejection is a normal HTTP 400 response (a successful invocation
+  // that refused bad input), not an invocation failure.
+  if (inputSchema) {
+    const rejection = validateBody(body, inputSchema);
+    if (rejection) return serialize(rejection);
+  }
+
+  // Build the Request.
   const request = new Request(input.url, {
     method: input.method,
     headers: input.headers,
@@ -67,7 +80,39 @@ export async function invoke(
     );
   }
 
-  // Serialize the Response.
+  return serialize(response);
+}
+
+/**
+ * Parse `body` as JSON and validate it against `schema`. Returns a 400 Response
+ * describing the problem, or null if the body is valid.
+ */
+function validateBody(
+  body: Uint8Array | undefined,
+  schema: z.ZodType,
+): Response | null {
+  let data: unknown;
+  if (body !== undefined) {
+    try {
+      data = JSON.parse(new TextDecoder().decode(body));
+    } catch {
+      return Response.json(
+        { error: "invalid input", issues: [{ message: "body is not valid JSON" }] },
+        { status: 400 },
+      );
+    }
+  }
+
+  const parsed = schema.safeParse(data);
+  if (parsed.success) return null;
+  return Response.json(
+    { error: "invalid input", issues: parsed.error.issues },
+    { status: 400 },
+  );
+}
+
+/** Serialize a Response into the wire output (always ok: true). */
+async function serialize(response: Response): Promise<Output> {
   const bytes = new Uint8Array(await response.arrayBuffer());
   const { body: outBody, encoding } = encodeResponseBody(bytes);
   return {
