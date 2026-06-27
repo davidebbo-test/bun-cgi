@@ -81,6 +81,31 @@ describe("invoke", () => {
   });
 });
 
+describe("greet self-validation", () => {
+  const greet = fixture("catalog/greet.ts");
+
+  test("returns 200 for a valid body", async () => {
+    const out = await invoke(
+      greet,
+      req({ method: "POST", body: JSON.stringify({ name: "David" }) }),
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.response.status).toBe(200);
+    expect(JSON.parse(out.response.body!)).toEqual({ greeting: "Hi, David" });
+  });
+
+  test("returns 400 when required name is missing", async () => {
+    const out = await invoke(
+      greet,
+      req({ method: "POST", body: JSON.stringify({}) }),
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.response.status).toBe(400);
+  });
+});
+
 describe("CLI end-to-end", () => {
   test("reads request JSON from stdin and writes response JSON to stdout", async () => {
     const input = JSON.stringify({ url: "http://localhost/?name=cli" });
