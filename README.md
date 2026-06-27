@@ -26,6 +26,23 @@ export default {
 It receives a real `Request` and returns a real `Response`. No knowledge of this
 tool is required.
 
+### Declaring an I/O contract (for `discover`)
+
+A handler may also export a `schema` so its input/output contract can be
+discovered — e.g. to expose it to an LLM as a callable tool:
+
+```ts
+import { z } from "zod";
+
+export const schema = {
+  description: "Greet a user by name",
+  input: z.object({ name: z.string(), formal: z.boolean().optional() }),
+  output: z.object({ greeting: z.string() }),
+};
+```
+
+`input`/`output` are Zod schemas; all fields are optional.
+
 ## Usage
 
 ```
@@ -68,10 +85,42 @@ Branch on `ok`:
   (it's one process per request).
 - **Streaming**: a streamed `Response` is fully buffered before output.
 
+## discover — catalog handler contracts
+
+Scan a folder of handlers and emit their I/O contracts as JSON Schema, ready to
+drop into a tool-use / function-calling API:
+
+```
+bun discover.ts ./fixtures/catalog
+```
+
+```json
+{
+  "handlers": [
+    { "name": "greet", "description": "Greet a user by name",
+      "input_schema":  { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] },
+      "output_schema": { "type": "object", "properties": { "greeting": { "type": "string" } }, "required": ["greeting"] } }
+  ],
+  "skipped": [
+    { "name": "helpers", "reason": "not a handler (no default.fetch export)" },
+    { "name": "undocumented", "reason": "handler missing schema export" }
+  ]
+}
+```
+
+- `name` = filename without `.ts` (the implied route, and a valid tool name).
+- `handlers[].input_schema` maps directly onto Anthropic tool-use
+  (`name` / `description` / `input_schema`) or OpenAI function definitions;
+  `output_schema` is extra for your calling logic. Either is `null` when the
+  Zod schema is not declared.
+- `discover` never crashes on a bad file — every per-file problem (not a
+  handler, missing/invalid `schema`, import error) becomes a `skipped` entry.
+  It exits nonzero only when the folder itself is invalid.
+
 ## Develop
 
 ```
 bun test
 ```
 
-See `docs/superpowers/specs/2026-06-26-run-request-design.md` for the design.
+Design docs live in `docs/superpowers/specs/`.
